@@ -6,9 +6,9 @@
 
 #pragma comment(lib, "ws2_32")
 
-#define TotalPacketSize			9
 
 const char Operators[5] = { '+', '-', '*', '/', '%' };
+
 
 int main()
 {
@@ -29,19 +29,48 @@ int main()
 
 	while (true)
 	{
-		char Message[1024] = { 0, };
+		int FirstNumber = rand() % (RAND_MAX - 1)  + 1;
+		int SecondNumber = rand() % (RAND_MAX - 1)  + 1;
+		unsigned short OperatorIndex = rand() % 5;
 
-		int FirstNumber = rand() % 99999999 + 1;
-		int SecondNumber = rand() % 99999999 + 1;
-		unsigned short Operator = rand() % 5;
+		printf("%d%c%d", FirstNumber, Operators[OperatorIndex], SecondNumber);
 
 		//size code  first   second
 		//[][] [][] [][][][] [][][][]
 		PacketHeader Header;
-		Header.Size = 0;
-		Header.Code = Operator;
+		Header.Size = sizeof(int) + sizeof(int);
+		Header.Code = OperatorIndex;
 
-		//[][][][] [][]
+
+
+		//byte order : host to network
+		Header.Size = htons(Header.Size);
+		Header.Code = htons(Header.Code);
+
+		//Header보낸다. 4
+		int WantSendBytes = sizeof(Header);
+		int SentBytes = 0;
+		int TotalSentBytes = 0;
+
+		do
+		{
+			SentBytes = send(ServerSocket, (char*)(&Header) + TotalSentBytes, WantSendBytes - TotalSentBytes, 0);
+			if (SentBytes == 0)
+			{
+				printf("connection close");
+				exit(-1);
+			}
+			else if (SentBytes < 0)
+			{
+				printf("send error");
+				exit(-1);
+			}
+			TotalSentBytes += SentBytes;
+		} while (TotalSentBytes < WantSendBytes);
+
+
+		//Data
+		//[][][][] 
 		char Data[1024] = { 0, };
 		int DataCursor = 0;
 		int Temp = htonl(FirstNumber);
@@ -53,40 +82,13 @@ int main()
 		memcpy(&Data[DataCursor], &Temp, sizeof(int));
 		DataCursor += sizeof(int);
 
-		Header.Size = DataCursor;
-
-		Header.Size = htons(Header.Size);
-		Header.Code = htons(Header.Code);
-
-		//Header보낸다. 4
-		int WantSendBytes = TotalHeaderSize;
-		int SentBytes = 0;
-		int TotalSentBytes = 0;
-
-		do
-		{
-			SentBytes = send(ServerSocket, (char*)(&Header + TotalSentBytes), WantSendBytes - TotalSentBytes, 0);
-			if (SentBytes == 0)
-			{
-				printf("connection close");
-				exit(-1);
-			}
-			else if (SentBytes < 0)
-			{
-				printf("send error");
-				exit(-1);
-			}
-			TotalSentBytes += SentBytes;
-		} while (TotalSentBytes < WantSendBytes);
-
-
-		WantSendBytes = DataCursor;
+		WantSendBytes = ntohs(Header.Size);
 		SentBytes = 0;
 		TotalSentBytes = 0;
 
 		do
 		{
-			SentBytes = send(ServerSocket, (char*)(&Data + TotalSentBytes), WantSendBytes - TotalSentBytes, 0);
+			SentBytes = send(ServerSocket, (char*)(&Data) + TotalSentBytes, WantSendBytes - TotalSentBytes, 0);
 			if (SentBytes == 0)
 			{
 				printf("connection close");
@@ -101,16 +103,13 @@ int main()
 		} while (TotalSentBytes < WantSendBytes);
 
 
-		char Buffer[1024] = { 0, };
-
-		//Header Size = 4
-		int WantRecvBytes = TotalHeaderSize;
+		PacketHeader RecvHeader;
+		int WantRecvBytes = sizeof(RecvHeader);
 		int RecvBytes = 0;
 		int TotalRecvBytes = 0;
-		PacketHeader RecvHeader;
 		do
 		{
-			RecvBytes = recv(ServerSocket, (char*)(&RecvHeader + TotalRecvBytes), WantRecvBytes - TotalRecvBytes, 0);
+			RecvBytes = recv(ServerSocket, (char*)(&RecvHeader) + TotalRecvBytes, WantRecvBytes - TotalRecvBytes, 0);
 			if (RecvBytes == 0)
 			{
 				printf("recv connection close");
@@ -130,13 +129,15 @@ int main()
 		if (static_cast<PacketType>(RecvHeader.Code) == PacketType::Result)
 		{
 			//Data
+			long long Result = 0;
+
 			int WantRecvBytes = RecvHeader.Size;
 			int RecvBytes = 0;
 			int TotalRecvBytes = 0;
-			PacketHeader RecvHeader = {0, };
+			PacketHeader RecvHeader = { 0, };
 			do
 			{
-				RecvBytes = recv(ServerSocket, (char*)(&Buffer + TotalRecvBytes), WantRecvBytes - TotalRecvBytes, 0);
+				RecvBytes = recv(ServerSocket, (char*)(&Result) + TotalRecvBytes, WantRecvBytes - TotalRecvBytes, 0);
 				if (RecvBytes == 0)
 				{
 					printf("recv connection close");
@@ -150,13 +151,9 @@ int main()
 				TotalRecvBytes += RecvBytes;
 			} while (TotalRecvBytes < WantRecvBytes);
 
-			//[][][][] [][][][] 
-			long long Result = 0;
-			memcpy(&Result, Buffer, RecvHeader.Size);
-
 			Result = ntohll(Result);
 
-			printf("%s=%s\n", Message, Buffer);
+			printf("=%lld\n", Result);
 		}
 
 		//RecvBytes = recv(ServerSocket, Buffer, WantRecvBytes, MSG_WAITALL);
